@@ -1,15 +1,17 @@
 {
-  "name": "remnote-tikzjax-cjk",
-  "version": "1.0.0",
-  "description": "Render LaTeX and TikZ diagrams in RemNote with out-of-the-box CJK support and HD PNG export",
+  "name": "remnote-tikzjax",
+  "version": "2.0.0",
+  "description": "Render LaTeX and TikZ diagrams in RemNote with native CJK compatibility, 44 TeX packages, preamble snapshots, and 3x HD PNG export",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs production"
   },
   "author": "EchoJustus",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "dependencies": {
-    "localforage": "^1.10.0",
+    "@drgrice1/dvi2html": "0.0.7-beta4",
+    "buffer": "^6.0.3",
+    "pako": "^3.0.2",
     "@remnote/plugin-sdk": "^0.0.46",
     "react": "^17.0.2",
     "react-dom": "^17.0.2"
@@ -23,6 +25,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/EchoJustus/remnote-tikzjax-cjk.git"
+    "url": "https://github.com/EchoJustus/remnote-tikzjax.git"
   }
 }

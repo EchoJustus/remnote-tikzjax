@@ -1,35 +1,30 @@
-# RemNote TikZJax CJK (`remnote-tikzjax-cjk`)
+# RemNote TikZJax (`remnote-tikzjax`)
 
-Render LaTeX and **TikZ** diagrams (`tikzpicture`, `circuitikz`, `pgfplots`, `tikz-cd`, `chemfig`, `tikz-3dplot`) directly below `tikz` / `latex` code blocks in RemNote — **with out-of-the-box CJK (Chinese / Japanese / Korean) text compatibility** and **one-click HD PNG export**.
+Render LaTeX and **TikZ** diagrams (`tikzpicture`, `circuitikz`, `pgfplots`, `tikz-cd`, `chemfig`, `forest`, `siunitx`, `tikz-3dplot`, `tikz-feynhand`) directly inside RemNote notes and flashcards — with **native CJK (Chinese / Japanese / Korean) layout**, **44 bundled TeX packages**, **preamble snapshots**, and **one-click 3x HD PNG export**.
 
-## Why This Repository Exists
+> Cross-platform siblings: [`obsidian-tikzjax`](https://github.com/EchoJustus/obsidian-tikzjax) · [`logseq-tikzjax`](https://github.com/EchoJustus/logseq-tikzjax) · [`clogem-plugin.tikz`](https://github.com/Cloyez/clogem-press-plugins/tree/main/tikz)
 
-This project builds upon the original [TikZJax](https://github.com/kisonecat/tikzjax) WebAssembly engine (by [@kisonecat](https://github.com/kisonecat) and [@drgrice1's fork](https://github.com/drgrice1/tikzjax/tree/ww-modifications)) and [obsidian-tikzjax](https://github.com/artisticat1/obsidian-tikzjax) (by [@artisticat1](https://github.com/artisticat1)).
+---
 
-Although TikZJax ports exist on some note-taking platforms, **almost none handle Chinese / CJK characters**: native TikZJax bundles only basic Computer Modern fonts without CJK TeX packages, so Chinese labels inside diagrams fail compilation or vanish. **`remnote-tikzjax-cjk`** brings full CJK-ready TikZ rendering to RemNote:
-- **Out-of-the-box CJK Support**: Reserves exact mixed-script horizontal widths with `\makebox` during WebAssembly TeX layout and restores native CJK text into the rendered SVG.
-- **One-Click Copy / Download HD PNG**: Hover over the rendered diagram and click the top-left button to copy a 3x high-DPI PNG (with embedded Computer Modern math fonts and resolved theme colors) to the clipboard (automatically falling back to PNG download if restricted by browser iframe permissions).
-- **Dark Mode & Sandboxed Storage Resilience**: Automatically adapts diagram strokes for RemNote dark mode and gracefully handles sandboxed iframe storage.
+## Highlights
 
-> Cross-platform siblings: [`obsidian-tikzjax-cjk`](https://github.com/EchoJustus/obsidian-tikzjax-cjk) · [`logseq-tikzjax-cjk`](https://github.com/EchoJustus/logseq-tikzjax-cjk)
+- **Native `\DeclareUnicodeCharacter` CJK Support**: Supports Chinese/Japanese/Korean labels, `text width=...` automatic line breaking with CJK punctuation rules, and **Chinese TikZ node IDs** (e.g. `\node (编码) {记忆编码}; \draw (编码) -- (复习);`).
+- **One-Click Copy / Download 3x HD PNG**: Hover over any rendered diagram and click the top-left button to copy a 3x high-DPI PNG (with embedded WOFF2 Computer Modern math fonts and resolved theme colors) to the clipboard, automatically falling back to PNG download when restricted by iframe permissions.
+- **44 Bundled TeX Packages & Sandboxed Resilience**: Includes `forest`, `siunitx`, `mathtools`, `xparse`/`expl3`, `circuitikz`, `pgfplots`, `chemfig`, `tikz-cd`, `tikz-3dplot`, and `tikz-feynhand`; runs cleanly in RemNote's sandboxed widget iframes with zero `localStorage` reliance.
 
 ---
 
 ## Usage
 
-1. Type `/tikz` (using the `/Insert TikZ Diagram (CJK)` command registered by this plugin) **or** create any RemNote Code Block (`/code`) containing `\begin{tikzpicture}` / `\begin{circuitikz}` / `\begin{tikzcd}` / `\chemfig` (or starting with `% tikz`).
-2. The compiled diagram automatically renders cleanly right underneath the code block!
-
-Example code block content:
+1. Focus any Rem and run `/TikZ Diagram` (from the command menu) to tag the Rem with the `#TikZ` powerup and populate a starter template.
+2. Both concise `\begin{tikzpicture}...\end{tikzpicture}` blocks and full `\usepackage{...}\begin{document}...\end{document}` blocks compile automatically underneath the editor and on flashcards:
 
 ```latex
-\begin{document}
-  \begin{tikzpicture}[>=stealth, node distance=2.8cm]
-    \node[draw, rounded corners] (a) {记忆编码};
-    \node[draw, rounded corners, right of=a] (b) {间隔重复 $\Delta t$};
-    \draw[->] (a) -- (b);
-  \end{tikzpicture}
-\end{document}
+\begin{tikzpicture}[>=stealth, node distance=3cm]
+  \node[draw, rounded corners] (编码) {记忆编码};
+  \node[draw, rounded corners, right of=编码] (复习) {间隔重复 $\Delta t$};
+  \draw[->] (编码) -- (复习);
+\end{tikzpicture}
 ```
 
 ---
@@ -47,6 +42,7 @@ This produces `dist/` and `Plugin.zip`.
 
 ## Acknowledgements & License
 
-- [TikZJax](https://github.com/kisonecat/tikzjax) by [@kisonecat](https://github.com/kisonecat) & [@drgrice1's fork](https://github.com/drgrice1/tikzjax/tree/ww-modifications)
+- [TikZJax](https://github.com/kisonecat/tikzjax) by [@kisonecat](https://github.com/kisonecat) & [@drgrice1](https://github.com/drgrice1/tikzjax)
+- [tikzjax-next](https://github.com/JackVinati/tikzjax-next) by [@JackVinati](https://github.com/JackVinati)
 - [obsidian-tikzjax](https://github.com/artisticat1/obsidian-tikzjax) by [@artisticat1](https://github.com/artisticat1)
-- Licensed under the [MIT License](./LICENSE).
+- Licensed under [GPL-3.0-or-later](./LICENSE) (see [NOTICE](./NOTICE)).

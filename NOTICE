@@ -1,0 +1,42 @@
+THIRD-PARTY NOTICES AND LICENCE ATTRIBUTIONS
+============================================
+
+This project (`core-tikzjax-pro` and its platform distributions `obsidian-tikzjax`,
+`logseq-tikzjax`, `remnote-tikzjax`, and the prebuilt web engine archive for
+`clogem-plugin.tikz`) is distributed under the GNU General Public License, version 3
+or (at your option) any later version (`GPL-3.0-or-later`). See `LICENSE`.
+
+1. WebAssembly TeX Engine, Worker Protocol, Unicode Bridge & SVG Pipeline
+-------------------------------------------------------------------------
+- `tikzjax-next` (v0.2.7) — Copyright (c) 2026 JackVinati (`GPL-3.0-or-later`)
+  https://github.com/JackVinati/tikzjax-next
+  Provides the second-generation Web2C/WebAssembly e-TeX build (without asyncify),
+  preamble memory snapshots, `\DeclareUnicodeCharacter` + `\ifincsname` CJK/Unicode
+  layout bridge, patched `@drgrice1/dvi2html` integration, WOFF2 BaKoMa font set,
+  theme-neutral `.tz-paper-*` SVG colour pipeline, `freezeSvg`, and inventory-aware
+  TeX diagnostic hints.
+
+- `TikZJax` & `dvi2html` — Copyright (c) Jim Fowler (@kisonecat) and Glenn Rice (@drgrice1)
+  https://github.com/kisonecat/tikzjax
+  https://github.com/drgrice1/tikzjax
+  https://github.com/drgrice1/dvi2html
+  Licensed under `GPL-3.0-or-later`.
+
+- `obsidian-tikzjax` — Copyright (c) artisticat1
+  https://github.com/artisticat1/obsidian-tikzjax
+  Licensed under the `MIT` License.
+
+2. Cross-Platform Host Adapters & High-DPI PNG Export
+-----------------------------------------------------
+- Copyright (c) 2026 EchoJustus (`MIT OR GPL-3.0-or-later`)
+  Multi-platform host adapters for Obsidian, Logseq, RemNote, and `clogem-press`,
+  and 3x high-DPI font-inlined PNG clipboard/download rasterizer.
+
+3. Bundled TeX Live Packages & Fonts
+------------------------------------
+- TeX Live 2023 LaTeX / PGF / TikZ / PGFPlots / Circuitikz / Chemfig / Forest / Siunitx
+  macro packages (`engine-out/dist/tex_files/`): distributed under their respective
+  CTAN free-software licences (`LPPL-1.3c`, `GPL-2.0-or-later`, `GPL-3.0-or-later`).
+- BaKoMa Computer Modern & AMS Fonts (`engine-out/dist/fonts/*.woff2`): Copyright (c)
+  1994, 1995 Basil K. Malyshev; freely redistributable under the BaKoMa Fonts Licence
+  and AMS/SIL Open Font terms.

@@ -8,7 +8,7 @@ import {
 	WidgetLocation,
 } from "@remnote/plugin-sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadTikzJaxInDocument, renderTikzBlock } from "@tikzjax-cjk/core";
+import { loadTikzJaxInDocument, renderTikzBlock } from "@tikzjax/core";
 import { SETTING_INVERT_DARK } from "./index";
 
 export const TikzRendererWidget = () => {
@@ -62,7 +62,6 @@ export const TikzRendererWidget = () => {
 			containerRef.current.innerHTML = "";
 			if (!rawText) return;
 
-			// Strip fenced markdown markers if user pasted ```tikz ... ``` inside the Rem
 			const stripped = rawText
 				.replace(/^```(?:tikz|latex)?\s*/i, "")
 				.replace(/\s*```$/, "")

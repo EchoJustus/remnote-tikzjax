@@ -1,221 +1,366 @@
-import * as localForage from "localforage";
-import tikzjaxJs from "inline:../assets/tikzjax.js";
-import { preprocessCjkForTikz } from "./cjk";
+import {
+	clearAllCaches,
+	computeCacheKey,
+	getCachedArtifact,
+	setCachedArtifact,
+} from "./cache";
+import { parseTikzInput } from "./directives";
+import { explain, type TexFailure } from "./hints";
+import {
+	attachCopyPngButton,
+	type AttachCopyButtonOptions,
+	invalidateFontRuleCache,
+} from "./png-export";
+import {
+	applyInkBoundsTo,
+	formatNumber,
+	formatViewBox,
+	type InkBounds,
+	parseViewBox,
+} from "./svg/geometry";
+import { stampIds } from "./svg/ids";
+import { visibleBox } from "./svg/measure";
+import { PipelineError, runPipeline } from "./svg/pipeline";
+import { parseSvg, serializeSvg } from "./svg/serialize";
+import { buildStages } from "./svg/stages";
 import { tidyTikzSource } from "./tidy";
-import { postProcessTikzSvg, SvgPostProcessOptions } from "./svg-post";
-import { attachCopyPngButton, AttachCopyButtonOptions, invalidateFontRuleCache } from "./png-export";
+import { type CachedArtifact, InterruptedError, TexError } from "./types";
+import { sharedWorkerCoordinator } from "./worker-client";
 
-const TIKZJAX_SCRIPT_ID = "tikzjax";
+let mountNonceCounter = 0;
 
-/**
- * Sandboxed iframes without `allow-same-origin` (e.g. RemNote default widgets) throw
- * `SecurityError` when accessing `window.localStorage` / `window.indexedDB`, which
- * would cause bundled localForage `getItem()` inside `tikzjax.js` to reject.
- * Installing an in-memory `Storage` fallback keeps TikZJax running smoothly.
- */
-function ensureStorageAccessible(win: Window): void {
-	let blocked = false;
-	try {
-		const ls = win.localStorage;
-		if (!ls) blocked = true;
-		else ls.getItem("__tikzjax_cjk_probe__");
-	} catch (_e) {
-		blocked = true;
-	}
-
-	if (!blocked) return;
-
-	const store = new Map<string, string>();
-	const memoryStorage: Storage = {
-		get length() {
-			return store.size;
-		},
-		clear() {
-			store.clear();
-		},
-		getItem(key: string) {
-			return store.has(key) ? store.get(key)! : null;
-		},
-		key(index: number) {
-			return Array.from(store.keys())[index] ?? null;
-		},
-		removeItem(key: string) {
-			store.delete(key);
-		},
-		setItem(key: string, value: string) {
-			store.set(String(key), String(value));
-		},
-	};
-
-	try {
-		Object.defineProperty(win, "localStorage", {
-			configurable: true,
-			value: memoryStorage,
-		});
-	} catch (_e) {
-		// Ignore if host locks Window descriptor
-	}
-}
-
-export function loadTikzJaxInDocument(doc: Document = document): void {
-	if (doc.getElementById(TIKZJAX_SCRIPT_ID)) return;
-
-	const win = doc.defaultView || window;
-	ensureStorageAccessible(win);
-
-	const scriptEl = doc.createElement("script");
-	scriptEl.id = TIKZJAX_SCRIPT_ID;
-	scriptEl.type = "text/javascript";
-	scriptEl.textContent = tikzjaxJs;
-	(doc.body || doc.documentElement).appendChild(scriptEl);
-}
-
-export function unloadTikzJaxFromDocument(doc: Document = document): void {
-	const scriptEl = doc.getElementById(TIKZJAX_SCRIPT_ID);
-	if (scriptEl) {
-		scriptEl.remove();
-	}
-	invalidateFontRuleCache(doc);
-}
-
-export async function clearCachedTikzSvgs(): Promise<void> {
-	try {
-		localForage.config({ name: "TikzJax", storeName: "svgImages" });
-		await localForage.clear();
-	} catch (err) {
-		// Fallback to direct IndexedDB deletion if localForage isn't available in context
-		if (typeof indexedDB !== "undefined") {
-			await new Promise<void>((resolve, reject) => {
-				const req = indexedDB.deleteDatabase("TikzJax");
-				req.onsuccess = () => resolve();
-				req.onerror = () => reject(req.error || err);
-				req.onblocked = () => resolve();
-			});
-			return;
-		}
-		throw err;
-	}
+export interface SvgPostProcessOptions {
+	invertColorsInDarkMode?: boolean;
+	darkModeBgCss?: string;
 }
 
 export interface RenderTikzOptions extends SvgPostProcessOptions {
+	preamble?: string;
 	showConsole?: boolean;
 	enableCopyButton?: boolean;
 	copyButtonOptions?: AttachCopyButtonOptions;
 	timeoutMs?: number;
 }
 
+export function loadTikzJaxInDocument(_doc: Document = document): void {
+	// v2 executes TeX in an isolated WebAssembly Web Worker lazily on first compile;
+	// no main-thread <script id="tikzjax"> injection or MutationObserver is required.
+}
+
+export function unloadTikzJaxFromDocument(doc: Document = document): void {
+	invalidateFontRuleCache(doc);
+}
+
+export async function clearCachedTikzSvgs(): Promise<void> {
+	await clearAllCaches();
+	sharedWorkerCoordinator.resetSnapshots();
+}
+
+function tryMeasureSvgElement(svg: SVGSVGElement): InkBounds | null {
+	try {
+		const box = svg.querySelector("[clip-path]") === null ? svg.getBBox() : visibleBox(svg);
+		if (!box) return null;
+		if (!Number.isFinite(box.width) || !Number.isFinite(box.height)) return null;
+		if (box.width <= 0 || box.height <= 0) return null;
+		return { x: box.x, y: box.y, width: box.width, height: box.height };
+	} catch {
+		return null;
+	}
+}
+
+async function measureInkWithFallback(
+	svg: SVGSVGElement,
+	ownerDoc: Document
+): Promise<InkBounds | null> {
+	try {
+		if (ownerDoc.fonts?.ready) {
+			await ownerDoc.fonts.ready;
+		}
+	} catch {
+		// Ignore if document fonts API rejects
+	}
+
+	const direct = tryMeasureSvgElement(svg);
+	if (direct) return direct;
+
+	// If `svg` sits inside a `display: none` staging wrapper (e.g. clogem-press pre-reveal stage)
+	// or a detached element, measure an offscreen visible clone so the 1-inch DVI frame shift is
+	// always corrected before the diagram appears.
+	const host = ownerDoc.body || ownerDoc.documentElement;
+	if (!host) return null;
+
+	const probeWrap = ownerDoc.createElement("div");
+	probeWrap.style.cssText =
+		"position:fixed;left:-99999px;top:-99999px;visibility:hidden;pointer-events:none;display:block;";
+	const clone = svg.cloneNode(true) as SVGSVGElement;
+	// Strip IDs inside the transient measurement clone so IDs never collide during the microtask
+	clone.removeAttribute("id");
+	clone.querySelectorAll("[id]").forEach((n) => {
+		if (n.localName !== "clipPath") n.removeAttribute("id");
+	});
+	probeWrap.appendChild(clone);
+	host.appendChild(probeWrap);
+	try {
+		return tryMeasureSvgElement(clone);
+	} finally {
+		probeWrap.remove();
+	}
+}
+
+function buildProcessedTemplate(rawSvg: string, rawMode: boolean): CachedArtifact {
+	const parsedDoc = parseSvg(rawSvg);
+	const stages = buildStages({ optimize: "targeted" });
+	const result = runPipeline(parsedDoc, stages, { raw: rawMode });
+	const template = serializeSvg(result.doc);
+	const vb = parseViewBox(result.doc.documentElement?.getAttribute("viewBox"));
+
+	return {
+		v: 2,
+		template,
+		viewBox: null,
+		w: vb?.width ?? 0,
+		h: vb?.height ?? 0,
+		engineId: sharedWorkerCoordinator.engineId,
+		createdAt: Date.now(),
+		warn: result.warnings.length > 0 ? result.warnings.join("; ") : undefined,
+	};
+}
+
+function renderErrorCard(
+	containerEl: HTMLElement,
+	rawSource: string,
+	failure: TexFailure
+): void {
+	const ownerDoc = containerEl.ownerDocument;
+	const diag = explain(failure, sharedWorkerCoordinator.capabilities);
+
+	const card = ownerDoc.createElement("div");
+	card.className = "tikzjax-error tikzjax-cjk-error";
+
+	const headline = ownerDoc.createElement("div");
+	headline.className = "tikzjax-error-message";
+	const linePrefix = diag.line && diag.line > 0 ? `Line ${diag.line}: ` : "";
+	headline.textContent = `${linePrefix}${diag.message}`;
+	card.appendChild(headline);
+
+	if (diag.hint) {
+		const hintEl = ownerDoc.createElement("div");
+		hintEl.className = "tikzjax-error-hint";
+		hintEl.textContent = diag.hint;
+		card.appendChild(hintEl);
+	}
+
+	if (diag.line && diag.line > 0) {
+		const rawLines = rawSource.replace(/\r\n/g, "\n").split("\n");
+		const culprit = rawLines[diag.line - 1];
+		if (culprit !== undefined && culprit.trim() !== "") {
+			const codeEl = ownerDoc.createElement("pre");
+			codeEl.className = "tikzjax-error-source";
+			codeEl.textContent = `${diag.line} | ${culprit}`;
+			card.appendChild(codeEl);
+		}
+	}
+
+	if (failure.log && failure.log.length > 0) {
+		const details = ownerDoc.createElement("details");
+		details.className = "tikzjax-error-log";
+		const summary = ownerDoc.createElement("summary");
+		summary.textContent = "Show TeX transcript";
+		const pre = ownerDoc.createElement("pre");
+		pre.textContent = failure.log.join("\n");
+		details.appendChild(summary);
+		details.appendChild(pre);
+		card.appendChild(details);
+	}
+
+	containerEl.innerHTML = "";
+	containerEl.appendChild(card);
+}
+
 /**
- * Renders a `tikz` source block inside `containerEl` (whose `ownerDocument` has
- * TikZJax loaded), deterministically post-processes dark-mode colors, SVGO, and CJK
- * text restoration, and optionally mounts the floating Copy-as-PNG button.
+ * Renders a `tikz` source block inside `containerEl` using the v2 WebAssembly TeX Worker,
+ * native `\DeclareUnicodeCharacter` CJK/Unicode layout, theme-neutral `.tz-paper-*` /
+ * `currentColor` SVG pipeline, ink-bounds frame correction, IndexedDB caching, and optional
+ * floating 3x HD PNG export button.
  */
-export function renderTikzBlock(
+export async function renderTikzBlock(
 	containerEl: HTMLElement,
 	rawSource: string,
 	options: RenderTikzOptions = {}
 ): Promise<SVGSVGElement | null> {
 	const ownerDoc = containerEl.ownerDocument;
-	loadTikzJaxInDocument(ownerDoc);
+	containerEl.classList.add("tikzjax-container", "tikzjax-cjk-container");
 
-	containerEl.classList.add("tikzjax-cjk-container");
+	if (options.darkModeBgCss) {
+		containerEl.style.setProperty("--tikz-bg", options.darkModeBgCss);
+	}
 
-	const { preprocessedSource, cjkMap } = preprocessCjkForTikz(rawSource);
-	const tidiedSource = tidyTikzSource(preprocessedSource);
-
-	return new Promise<SVGSVGElement | null>((resolve) => {
-		let settled = false;
-		let observer: MutationObserver | null = null;
-		let timer: ReturnType<typeof setTimeout> | null = null;
-
-		const cleanup = () => {
-			containerEl.removeEventListener("tikzjax-load-finished", onLoadFinished as EventListener);
-			if (observer) {
-				observer.disconnect();
-				observer = null;
-			}
-			if (timer) {
-				clearTimeout(timer);
-				timer = null;
-			}
-		};
-
-		const finalizeSvg = (svgNode: Element) => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-
-			const processedHtml = postProcessTikzSvg(svgNode.outerHTML, cjkMap, options);
-			const fragment = ownerDoc.createRange().createContextualFragment(processedHtml);
-			const nextSvg = fragment.firstElementChild as SVGSVGElement | null;
-			if (nextSvg) {
-				svgNode.replaceWith(nextSvg);
-			}
-
-			if (options.enableCopyButton !== false) {
-				attachCopyPngButton(containerEl, options.copyButtonOptions);
-			}
-
-			resolve((containerEl.querySelector("svg") as SVGSVGElement | null) ?? nextSvg);
-		};
-
-		const onLoadFinished = (evt: Event) => {
-			const target = evt.target as Element | null;
-			const svg =
-				target && target.tagName.toLowerCase() === "svg"
-					? target
-					: containerEl.querySelector("svg");
-			if (svg && !svg.classList.contains("tikzjax-loader")) {
-				finalizeSvg(svg);
-			}
-		};
-
-		containerEl.addEventListener("tikzjax-load-finished", onLoadFinished as EventListener);
-
-		// Watch for TeX compile failure fallback (<img src="//invalid.site/img-not-found.png"/>)
-		observer = new MutationObserver(() => {
-			if (settled) return;
-			const errImg = containerEl.querySelector("img");
-			if (errImg) {
-				settled = true;
-				cleanup();
-				const errBox = ownerDoc.createElement("div");
-				errBox.className = "tikzjax-cjk-error";
-				errBox.style.cssText =
-					"padding:8px 12px;border-radius:6px;border:1px solid rgba(220,38,38,0.4);color:#dc2626;font-size:13px;font-family:monospace;";
-				errBox.textContent = "TikZ compilation error — check syntax or \\begin{document}...\\end{document}.";
-				errImg.replaceWith(errBox);
-				resolve(null);
-			}
+	const tidied = tidyTikzSource(rawSource);
+	if (!tidied) {
+		renderErrorCard(containerEl, rawSource, {
+			kind: "empty-source",
+			message: "Empty TikZ block",
 		});
-		observer.observe(containerEl, { childList: true, subtree: true });
+		return null;
+	}
 
-		const timeoutMs = options.timeoutMs ?? 60000;
-		if (timeoutMs > 0) {
-			timer = setTimeout(() => {
-				if (!settled) {
-					settled = true;
-					cleanup();
-					resolve(containerEl.querySelector("svg") as SVGSVGElement | null);
-				}
-			}, timeoutMs);
-		}
+	const parsed = parseTikzInput(tidied, options.preamble);
+	if (!parsed.bodySource.trim()) {
+		renderErrorCard(containerEl, rawSource, {
+			kind: "empty-source",
+			message: "Empty TikZ block",
+		});
+		return null;
+	}
 
-		const script = ownerDoc.createElement("script");
-		script.setAttribute("type", "text/tikz");
-		if (options.showConsole !== false) {
-			script.setAttribute("data-show-console", "true");
-		}
-		script.textContent = tidiedSource;
-		// Defer appending <script type="text/tikz"> to the next macrotask so that if the
-		// caller just inserted `containerEl` into the DOM in this turn, TikZJax's body
-		// MutationObserver flushes `containerEl` first and does not match `script` twice
-		// (once via `containerEl.getElementsByTagName("script")` and once via `addedNodes`).
-		setTimeout(() => {
-			if (!settled) {
-				containerEl.appendChild(script);
+	const optionsJson = JSON.stringify(parsed.renderOptions);
+	const cacheKey = computeCacheKey(
+		sharedWorkerCoordinator.engineId,
+		parsed.bodySource,
+		optionsJson,
+		parsed.raw
+	);
+
+	let artifact: CachedArtifact | null = parsed.nocache
+		? null
+		: await getCachedArtifact(cacheKey);
+
+	if (!artifact) {
+		try {
+			const compiled = await sharedWorkerCoordinator.enqueue(
+				parsed.bodySource,
+				parsed.renderOptions,
+				options.timeoutMs ?? 30_000,
+				options.showConsole === true
+			);
+			artifact = buildProcessedTemplate(compiled.svg, parsed.raw);
+			if (!parsed.nocache) {
+				void setCachedArtifact(cacheKey, artifact);
 			}
-		}, 0);
-	});
+		} catch (err) {
+			if (err instanceof InterruptedError) {
+				return null;
+			}
+			if (err instanceof TexError) {
+				const mappedLine =
+					err.line !== undefined && err.line > 0
+						? err.line + parsed.lineOffset
+						: err.line;
+				renderErrorCard(containerEl, tidied, {
+					kind: err.kind,
+					message: err.message,
+					firstError: err.firstError,
+					line: mappedLine,
+					log: err.log,
+				});
+				return null;
+			}
+			if (err instanceof PipelineError) {
+				renderErrorCard(containerEl, tidied, {
+					kind: "pipeline",
+					message: err.message,
+				});
+				return null;
+			}
+			const detail = err instanceof Error ? err.message : String(err);
+			renderErrorCard(containerEl, tidied, {
+				kind: "tex-error",
+				message: detail,
+			});
+			return null;
+		}
+	}
+
+	// Apply color mode & presentation directives
+	const effectiveColorMode =
+		parsed.presentation.colors ??
+		(options.invertColorsInDarkMode === false ? "preserve" : "adapt");
+
+	containerEl.classList.remove("is-preserve", "is-paper", "is-invert");
+	if (effectiveColorMode !== "adapt") {
+		containerEl.classList.add(`is-${effectiveColorMode}`);
+	}
+
+	if (parsed.presentation.align) {
+		containerEl.setAttribute("data-align", parsed.presentation.align);
+	}
+	if (parsed.presentation.width) {
+		containerEl.style.width = parsed.presentation.width;
+	}
+	if (parsed.presentation.maxWidth) {
+		containerEl.style.maxWidth = parsed.presentation.maxWidth;
+	}
+
+	const nonce = String(++mountNonceCounter);
+	const stampedMarkup = stampIds(artifact.template, nonce);
+	const fragment = ownerDoc.createRange().createContextualFragment(stampedMarkup);
+	const svg = fragment.querySelector("svg") as SVGSVGElement | null;
+	if (!svg) {
+		renderErrorCard(containerEl, tidied, {
+			kind: "empty-output",
+			message: "Rendered markup contained no <svg> element.",
+		});
+		return null;
+	}
+
+	svg.setAttribute("role", "img");
+	if (!svg.hasAttribute("aria-label")) {
+		svg.setAttribute("aria-label", "TikZ diagram");
+	}
+	if (effectiveColorMode === "preserve") {
+		// Also pin direct inline color/fill fallback so standalone SVGs extracted via innerHTML
+		// (e.g. Logseq macro slots) honour preserve mode without needing an outer class.
+		svg.style.color = "#000000";
+	}
+
+	containerEl.innerHTML = "";
+	containerEl.appendChild(svg);
+
+	// Apply cached or newly measured ink bounding box (correcting dvi2html's -72pt 1-inch shift)
+	const cachedBox = parseViewBox(artifact.viewBox);
+	if (cachedBox) {
+		try {
+			applyInkBoundsTo(svg, cachedBox);
+		} catch {
+			// Keep default frame if degenerate
+		}
+	} else {
+		const measured = await measureInkWithFallback(svg, ownerDoc);
+		if (measured) {
+			try {
+				applyInkBoundsTo(svg, measured);
+				const updated: CachedArtifact = {
+					...artifact,
+					viewBox: formatViewBox(measured),
+					w: measured.width,
+					h: measured.height,
+				};
+				artifact = updated;
+				if (!parsed.nocache) {
+					void setCachedArtifact(cacheKey, updated);
+				}
+			} catch {
+				// Keep default frame if degenerate
+			}
+		}
+	}
+
+	if (parsed.presentation.scale && parsed.presentation.scale !== 1) {
+		const baseWidth =
+			artifact.w > 0
+				? artifact.w
+				: (parseViewBox(svg.getAttribute("viewBox"))?.width ?? 0);
+		if (baseWidth > 0) {
+			svg.style.width = `${formatNumber(baseWidth * parsed.presentation.scale)}pt`;
+			svg.style.height = "auto";
+		}
+	}
+
+	if (options.enableCopyButton !== false) {
+		attachCopyPngButton(containerEl, options.copyButtonOptions);
+	}
+
+	return svg;
 }
 
 /**
@@ -228,8 +373,6 @@ export async function compileTikzToHtml(
 	rawSource: string,
 	options: RenderTikzOptions = {}
 ): Promise<string> {
-	loadTikzJaxInDocument(workDoc);
-
 	const staging = workDoc.createElement("div");
 	staging.style.cssText =
 		"position:fixed;left:-99999px;top:-99999px;visibility:hidden;pointer-events:none;";

@@ -1,4 +1,4 @@
-import { DEFAULT_DARK_BG_VAR } from "./svg-post";
+import { freezeSvg } from "./svg/freeze";
 
 const IMAGE_DOWN_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10l-3.1-3.1a2 2 0 0 0-2.814.014L6 21"/><path d="m14 19 3 3v-5.5"/><path d="m17 22 3-3"/><circle cx="9" cy="9" r="2"/></svg>`;
 
@@ -17,7 +17,7 @@ function collectFontRulesFromDoc(doc: Document, map: Map<string, FontSheetEntry>
 		let rules: CSSRuleList | null = null;
 		try {
 			rules = sheet.cssRules;
-		} catch (_e) {
+		} catch {
 			continue;
 		}
 		if (!rules) continue;
@@ -50,6 +50,17 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
 	return btoa(binary);
 }
 
+function detectFontMime(rawUrl: string, cssText: string): string {
+	const clean = rawUrl.split("?")[0]?.split("#")[0]?.toLowerCase() ?? "";
+	if (clean.endsWith(".woff2") || /format\(\s*['"]?woff2['"]?\s*\)/i.test(cssText)) {
+		return "font/woff2";
+	}
+	if (clean.endsWith(".woff") || /format\(\s*['"]?woff['"]?\s*\)/i.test(cssText)) {
+		return "font/woff";
+	}
+	return "font/truetype;charset=utf-8";
+}
+
 async function ensureRuleHasDataUri(entry: FontSheetEntry): Promise<string> {
 	if (entry.cssText.includes("data:")) {
 		return entry.cssText;
@@ -65,9 +76,10 @@ async function ensureRuleHasDataUri(entry: FontSheetEntry): Promise<string> {
 		const resp = await fetch(resolved);
 		if (!resp.ok) return entry.cssText;
 		const b64 = arrayBufferToBase64(await resp.arrayBuffer());
-		const dataUrl = `url("data:font/truetype;charset=utf-8;base64,${b64}")`;
+		const mime = detectFontMime(urlMatch[2], entry.cssText);
+		const dataUrl = `url("data:${mime};base64,${b64}")`;
 		return entry.cssText.replace(urlMatch[0], dataUrl);
-	} catch (_e) {
+	} catch {
 		return entry.cssText;
 	}
 }
@@ -85,7 +97,7 @@ export async function getFontFaceCssForFamilies(
 		if (typeof document !== "undefined" && document !== ownerDoc) {
 			try {
 				collectFontRulesFromDoc(document, index);
-			} catch (_e) {
+			} catch {
 				// Ignore cross-origin frame access errors
 			}
 		}
@@ -122,10 +134,43 @@ export function invalidateFontRuleCache(doc?: Document): void {
 	}
 }
 
+function collectUsedFontFamilies(svgEl: SVGSVGElement): Set<string> {
+	const used = new Set<string>();
+	const addList = (raw: string | null) => {
+		if (!raw) return;
+		for (const part of raw.split(",")) {
+			const clean = part.replace(/['"]/g, "").trim();
+			if (clean) used.add(clean);
+		}
+	};
+
+	addList(svgEl.getAttribute("font-family"));
+	svgEl.querySelectorAll("[font-family], [style]").forEach((node) => {
+		addList(node.getAttribute("font-family"));
+		const style = node.getAttribute("style");
+		if (style && style.includes("font-family")) {
+			const m = /font-family\s*:\s*([^;]+)/i.exec(style);
+			if (m?.[1]) addList(m[1]);
+		}
+	});
+	return used;
+}
+
 function resolveBackgroundColor(svgEl: SVGSVGElement): string {
 	const doc = svgEl.ownerDocument;
 	const win = doc.defaultView || window;
+
+	let cursor: HTMLElement | null = svgEl.parentElement;
+	while (cursor) {
+		const bg = (win.getComputedStyle(cursor).backgroundColor || "").trim();
+		if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") {
+			return bg;
+		}
+		cursor = cursor.parentElement;
+	}
+
 	const candidates = [
+		"--tikz-paper",
 		"--tikz-bg",
 		"--mainBg",
 		"--background-primary",
@@ -143,19 +188,38 @@ function resolveBackgroundColor(svgEl: SVGSVGElement): string {
 		}
 	}
 
-	let cursor: HTMLElement | null = svgEl.parentElement;
-	while (cursor) {
-		const bg = (win.getComputedStyle(cursor).backgroundColor || "").trim();
-		if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") {
-			return bg;
-		}
-		cursor = cursor.parentElement;
-	}
-
 	const prefersDark =
 		typeof win.matchMedia === "function" &&
 		win.matchMedia("(prefers-color-scheme: dark)").matches;
 	return prefersDark ? "#1e1e1e" : "#ffffff";
+}
+
+/**
+ * Produces a standalone, XML-valid (`xmlns` + `xmlns:xlink`), theme-resolved, and
+ * `@font-face`-inlined SVG string from a rendered TikZ `<svg>` element using `freezeSvg`.
+ */
+export async function exportTikzSvgStandalone(
+	svgEl: SVGSVGElement,
+	options: { opaque?: boolean } = {}
+): Promise<{ svgString: string; bgColor: string; textColor: string }> {
+	const ownerDoc = svgEl.ownerDocument;
+	const win = ownerDoc.defaultView || window;
+	const computed = win.getComputedStyle(svgEl);
+	const textColor = (computed.color || "#000000").trim();
+	const bgColor = resolveBackgroundColor(svgEl);
+
+	const usedFamilies = collectUsedFontFamilies(svgEl);
+	const fontCss = await getFontFaceCssForFamilies(usedFamilies, ownerDoc);
+	const rawMarkup = new XMLSerializer().serializeToString(svgEl);
+
+	const svgString = freezeSvg(rawMarkup, {
+		ink: textColor,
+		paper: bgColor,
+		opaque: options.opaque ?? true,
+		fontCss,
+	});
+
+	return { svgString, bgColor, textColor };
 }
 
 export interface CopyPngOptions {
@@ -166,10 +230,10 @@ export interface CopyPngOptions {
 }
 
 /**
- * Rasterizes a rendered TikZ SVG element into a high-DPI PNG (inlining used @font-face
- * rules and resolving theme colors so isolated image decoding preserves math & CJK glyphs)
- * and copies it to the system clipboard. Falls back to triggering a `.png` download if
- * sandboxed iframe clipboard permissions block `navigator.clipboard.write`.
+ * Rasterizes a rendered TikZ SVG element into a 3x high-DPI PNG (resolving `.tz-paper-*`
+ * classes, subtree `currentColor`, XML namespaces, and inlining referenced WOFF2/TTF
+ * `@font-face` rules so neither Computer Modern math glyphs nor CJK text ever drop)
+ * and copies it to the system clipboard (falling back to `.png` download in restricted sandboxes).
  */
 export async function copyTikzSvgAsPng(
 	svgEl: SVGSVGElement,
@@ -177,47 +241,20 @@ export async function copyTikzSvgAsPng(
 ): Promise<"clipboard" | "download"> {
 	const ownerDoc = svgEl.ownerDocument;
 	const win = ownerDoc.defaultView || window;
-	const clone = svgEl.cloneNode(true) as SVGSVGElement;
 
-	const usedFamilies = new Set<string>();
-	svgEl.querySelectorAll("[font-family]").forEach((node) => {
-		const fam = node.getAttribute("font-family");
-		if (fam) usedFamilies.add(fam.replace(/['"]/g, "").trim());
-	});
-
-	const fontCss = await getFontFaceCssForFamilies(usedFamilies, ownerDoc);
-	if (fontCss) {
-		const styleEl = ownerDoc.createElementNS("http://www.w3.org/2000/svg", "style");
-		styleEl.textContent = fontCss;
-		clone.insertBefore(styleEl, clone.firstChild);
-	}
-
-	const computed = win.getComputedStyle(svgEl);
-	const textColor = (computed.color || "#000000").trim();
-	const bgColor = resolveBackgroundColor(svgEl);
-
-	let svgString = new XMLSerializer().serializeToString(clone);
-	svgString = svgString
-		.split("currentColor")
-		.join(textColor)
-		.split(DEFAULT_DARK_BG_VAR)
-		.join(bgColor)
-		.replace(/var\(--mainBg(?:,[^)]*)?\)/g, bgColor)
-		.replace(/var\(--background-primary\)/g, bgColor)
-		.replace(/var\(--ls-primary-background-color\)/g, bgColor)
-		.replace(/var\(--rn-clr-background-primary\)/g, bgColor);
+	const { svgString, bgColor } = await exportTikzSvgStandalone(svgEl, { opaque: true });
 
 	const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
 	const rect = svgEl.getBoundingClientRect();
 	const width =
+		rect.width ||
 		parseFloat(svgEl.getAttribute("width") || "") ||
 		(vb && vb.width) ||
-		rect.width ||
 		300;
 	const height =
+		rect.height ||
 		parseFloat(svgEl.getAttribute("height") || "") ||
 		(vb && vb.height) ||
-		rect.height ||
 		150;
 
 	let scale = options.scale ?? 3;
@@ -239,7 +276,7 @@ export async function copyTikzSvgAsPng(
 
 		try {
 			await img.decode();
-		} catch (_e) {
+		} catch {
 			await new Promise<void>((resolve, reject) => {
 				img.onload = () => resolve();
 				img.onerror = () => reject(new Error("Failed to decode SVG image"));
@@ -340,14 +377,16 @@ export function attachCopyPngButton(
 	const notify =
 		options.onNotice ||
 		((msg: string, isError?: boolean) => {
-			if (isError) console.error("[TikZJax CJK]", msg);
+			if (isError) console.error("[TikZJax]", msg);
 		});
 
 	btn.addEventListener("click", async (e) => {
 		e.preventDefault();
 		e.stopPropagation();
 
-		const svg = containerEl.querySelector("svg") as SVGSVGElement | null;
+		const svg = containerEl.querySelector(
+			"svg:not(.tikz-copy-button svg)"
+		) as SVGSVGElement | null;
 		if (!svg) {
 			notify("Diagram is still rendering, please try again in a moment.", true);
 			return;
@@ -364,7 +403,7 @@ export function attachCopyPngButton(
 			}
 		} catch (err) {
 			const detail = err instanceof Error ? err.message : String(err);
-			console.error("[TikZJax CJK] Copy PNG failed:", err);
+			console.error("[TikZJax] Copy PNG failed:", err);
 			notify(`Copy failed: ${detail}`, true);
 		} finally {
 			btn.classList.remove("tikz-copy-button--busy");

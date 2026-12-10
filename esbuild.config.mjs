@@ -4,31 +4,25 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const prod = process.argv[2] === "production";
 const SANDBOX_SUFFIX = "-sandbox";
 
-function resolveCoreDir() {
-	const standalone = path.resolve(__dirname, "core");
-	if (fs.existsSync(standalone)) return standalone;
-	return path.resolve(__dirname, "../core");
-}
+const coreDir = fs.existsSync(path.resolve(__dirname, "core"))
+	? path.resolve(__dirname, "core")
+	: path.resolve(__dirname, "../core");
 
-const inlineTextPlugin = {
-	name: "inline-text",
-	setup(build) {
-		build.onResolve({ filter: /^inline:/ }, (args) => ({
-			path: path.resolve(args.resolveDir, args.path.slice("inline:".length)),
-			namespace: "inline-text",
-		}));
-		build.onLoad({ filter: /.*/, namespace: "inline-text" }, async (args) => ({
-			contents: await fs.promises.readFile(args.path, "utf8"),
-			loader: "text",
-		}));
-	},
-};
+const { buildCombinedStylesCss, createVirtualEnginePlugin } = await import(
+	pathToFileURL(path.join(coreDir, "build/esbuild-support.mjs")).href
+);
+
+const banner = `/*
+ * RemNote TikZJax — GPL-3.0-or-later (see LICENSE & NOTICE).
+ * Source: https://github.com/EchoJustus/remnote-tikzjax
+ */
+`;
 
 function discoverWidgets() {
 	const widgetsDir = path.join(__dirname, "src/widgets");
@@ -61,7 +55,9 @@ function validateRemNoteManifest(manifestPath) {
 		throw new Error("Invalid RemNote manifest.json: version.{major,minor,patch} required");
 	}
 	if (typeof m.enableOnMobile !== "boolean" || typeof m.requestNative !== "boolean") {
-		throw new Error("Invalid RemNote manifest.json: enableOnMobile & requestNative booleans required");
+		throw new Error(
+			"Invalid RemNote manifest.json: enableOnMobile & requestNative booleans required"
+		);
 	}
 	if (!Array.isArray(m.requiredScopes)) {
 		throw new Error("Invalid RemNote manifest.json: requiredScopes array required");
@@ -70,10 +66,11 @@ function validateRemNoteManifest(manifestPath) {
 
 function emitStaticFiles(outDir) {
 	fs.mkdirSync(outDir, { recursive: true });
-	const coreAssets = path.join(resolveCoreDir(), "assets");
-	const fontsCss = fs.readFileSync(path.join(coreAssets, "fonts.css"), "utf8");
-	const uiCss = fs.readFileSync(path.join(coreAssets, "ui.css"), "utf8");
-	fs.writeFileSync(path.join(outDir, "styles.css"), `${fontsCss}\n\n${uiCss}\n`, "utf8");
+	fs.writeFileSync(
+		path.join(outDir, "styles.css"),
+		buildCombinedStylesCss(coreDir, banner),
+		"utf8"
+	);
 
 	const publicDir = path.join(__dirname, "public");
 	validateRemNoteManifest(path.join(publicDir, "manifest.json"));
@@ -126,36 +123,42 @@ function createPluginZip(outDir, zipPath) {
 
 const outDir = path.join(__dirname, "dist");
 const widgets = discoverWidgets();
+const enginePlugin = createVirtualEnginePlugin(coreDir, { minify: prod });
 
 async function buildWidgetsOnce() {
 	emitStaticFiles(outDir);
 
 	for (const w of widgets) {
 		await esbuild.build({
+			banner: { js: banner },
 			entryPoints: [w.entry],
 			bundle: true,
 			format: "esm",
-			target: "es2020",
+			platform: "browser",
+			target: "es2022",
 			jsx: "automatic",
 			minify: prod,
 			sourcemap: prod ? false : "inline",
+			legalComments: "none",
 			outfile: path.join(outDir, `${w.name}${SANDBOX_SUFFIX}.js`),
-			plugins: [inlineTextPlugin],
+			plugins: [enginePlugin],
 			define: {
 				"process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development"),
 			},
 		});
 
 		await esbuild.build({
+			banner: { js: `${banner}const IMPORT_META = {};` },
 			entryPoints: [w.entry],
 			bundle: true,
 			format: "iife",
-			target: "es2020",
+			platform: "browser",
+			target: "es2022",
 			jsx: "automatic",
 			minify: prod,
-			banner: { js: "const IMPORT_META = {};" },
+			legalComments: "none",
 			outfile: path.join(outDir, `${w.name}.js`),
-			plugins: [inlineTextPlugin],
+			plugins: [enginePlugin],
 			define: {
 				"process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development"),
 			},
@@ -176,6 +179,7 @@ if (prod) {
 		".css": "text/css; charset=utf-8",
 		".json": "application/json; charset=utf-8",
 		".svg": "image/svg+xml",
+		".woff2": "font/woff2",
 	};
 
 	http
@@ -190,7 +194,11 @@ if (prod) {
 			const urlPath = new URL(req.url || "/", `http://localhost:${port}`).pathname;
 			const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
 			const filePath = path.join(outDir, relPath);
-			if (!filePath.startsWith(outDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+			if (
+				!filePath.startsWith(outDir) ||
+				!fs.existsSync(filePath) ||
+				fs.statSync(filePath).isDirectory()
+			) {
 				res.writeHead(404);
 				res.end("Not found");
 				return;
@@ -200,6 +208,6 @@ if (prod) {
 			fs.createReadStream(filePath).pipe(res);
 		})
 		.listen(port, () => {
-			console.log(`RemNote plugin dev server listening at http://localhost:${port}`);
+			console.log(`Serving RemNote TikZJax dev plugin on http://localhost:${port}`);
 		});
 }

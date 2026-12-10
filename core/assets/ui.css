@@ -1,18 +1,164 @@
-/* TikZJax CJK — Cross-platform container & floating Copy-as-PNG button */
+/* TikZJax v2 — Cross-platform container, theme-neutral colour tokens, error card & Copy-as-PNG UI */
 
+.tikzjax-container,
 .tikzjax-cjk-container,
 .block-language-tikz {
+	--tikz-ink: currentColor;
+	--tikz-paper: var(
+		--tikz-bg,
+		var(
+			--mainBg,
+			var(
+				--background-primary,
+				var(--ls-primary-background-color, var(--rn-clr-background-primary, #ffffff))
+			)
+		)
+	);
 	position: relative;
+	color: var(--tikz-ink);
 }
 
-.tikzjax-cjk-container svg,
-.markdown-rendered .block-language-tikz svg {
+.tikzjax-container[data-align="left"],
+.tikzjax-cjk-container[data-align="left"] {
+	text-align: left;
+}
+.tikzjax-container[data-align="center"],
+.tikzjax-cjk-container[data-align="center"] {
+	text-align: center;
+}
+.tikzjax-container[data-align="right"],
+.tikzjax-cjk-container[data-align="right"] {
+	text-align: right;
+}
+
+.tikzjax-container.is-preserve,
+.tikzjax-cjk-container.is-preserve,
+.tikzjax-container.is-invert,
+.tikzjax-cjk-container.is-invert {
+	--tikz-ink: #000000;
+	--tikz-paper: #ffffff;
+	color: #000000;
+}
+
+.tikzjax-container.is-paper,
+.tikzjax-cjk-container.is-paper {
+	--tikz-ink: #000000;
+	--tikz-paper: #ffffff;
+	color: #000000;
+	background: #ffffff;
+	padding: 0.5em;
+	border-radius: 6px;
+}
+
+.theme-dark .tikzjax-container.is-invert svg:not(.tikz-copy-button svg),
+.theme-mode-dark .tikzjax-container.is-invert svg:not(.tikz-copy-button svg) {
+	filter: invert(1) hue-rotate(180deg);
+}
+
+.tikzjax-container svg:not(.tikz-copy-button svg),
+.tikzjax-cjk-container svg:not(.tikz-copy-button svg),
+.markdown-rendered .block-language-tikz svg:not(.tikz-copy-button svg) {
 	display: block;
+	max-width: 100%;
+	height: auto;
+	fill: currentColor;
 	overflow: visible;
 	margin-left: auto;
 	margin-right: auto;
 }
 
+/* Theme-neutral paper fill/stroke classes emitted by the SVG colour pass */
+.tikzjax-container svg .tz-paper-fill,
+.tikzjax-container svg.tz-paper-fill,
+.tikzjax-cjk-container svg .tz-paper-fill,
+.tikzjax-cjk-container svg.tz-paper-fill,
+.clogem-tikz svg .tz-paper-fill,
+.clogem-tikz svg.tz-paper-fill {
+	fill: var(--tikz-paper, var(--mainBg, #ffffff));
+}
+
+.tikzjax-container svg .tz-paper-stroke,
+.tikzjax-container svg.tz-paper-stroke,
+.tikzjax-cjk-container svg .tz-paper-stroke,
+.tikzjax-cjk-container svg.tz-paper-stroke,
+.clogem-tikz svg .tz-paper-stroke,
+.clogem-tikz svg.tz-paper-stroke {
+	stroke: var(--tikz-paper, var(--mainBg, #ffffff));
+}
+
+@media print {
+	.tikzjax-container,
+	.tikzjax-cjk-container {
+		--tikz-ink: #000000;
+		--tikz-paper: #ffffff;
+		page-break-inside: avoid;
+	}
+	.theme-dark .tikzjax-container.is-invert svg:not(.tikz-copy-button svg),
+	.theme-mode-dark .tikzjax-container.is-invert svg:not(.tikz-copy-button svg) {
+		filter: none;
+	}
+}
+
+/* Actionable TeX diagnostic error card */
+.tikzjax-error {
+	border: 1px solid rgba(220, 38, 38, 0.45);
+	border-left-width: 3px;
+	border-radius: 6px;
+	background: var(
+		--background-secondary,
+		var(--customBlockBg, rgba(220, 38, 38, 0.05))
+	);
+	padding: 0.75em 1em;
+	font-size: 13px;
+	line-height: 1.5;
+	text-align: left;
+}
+
+.tikzjax-error-message {
+	color: var(--text-error, #dc2626);
+	font-weight: 600;
+	margin-bottom: 0.35em;
+}
+
+.tikzjax-error-hint {
+	color: var(--text-muted, var(--textColorSubtle, #666666));
+	margin-bottom: 0.5em;
+}
+
+.tikzjax-error-source {
+	margin: 0.35em 0;
+	padding: 0.4em 0.65em;
+	border-radius: 4px;
+	background: rgba(127, 127, 127, 0.1);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12px;
+	overflow-x: auto;
+}
+
+.tikzjax-error-log {
+	margin-top: 0.45em;
+	font-size: 12px;
+}
+
+.tikzjax-error-log summary {
+	cursor: pointer;
+	opacity: 0.8;
+	user-select: none;
+}
+
+.tikzjax-error-log pre {
+	margin: 0.4em 0 0;
+	padding: 0.5em 0.65em;
+	max-height: 220px;
+	overflow: auto;
+	border-radius: 4px;
+	background: rgba(127, 127, 127, 0.1);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 11.5px;
+	white-space: pre-wrap;
+}
+
+/* Floating Copy-as-PNG button */
 .tikz-copy-button {
 	position: absolute;
 	top: 6px;
@@ -29,14 +175,36 @@
 	border-radius: 6px;
 	cursor: pointer;
 
-	color: var(--tikz-btn-fg, var(--textColorSubtle, var(--text-muted, var(--ls-secondary-text-color, var(--rn-clr-content-secondary, #666666)))));
-	background-color: var(--tikz-btn-bg, var(--customBlockBg, var(--background-secondary, var(--ls-secondary-background-color, var(--rn-clr-background-secondary, rgba(242, 242, 242, 0.92))))));
+	color: var(
+		--tikz-btn-fg,
+		var(
+			--textColorSubtle,
+			var(
+				--text-muted,
+				var(--ls-secondary-text-color, var(--rn-clr-content-secondary, #666666))
+			)
+		)
+	);
+	background-color: var(
+		--tikz-btn-bg,
+		var(
+			--customBlockBg,
+			var(
+				--background-secondary,
+				var(
+					--ls-secondary-background-color,
+					var(--rn-clr-background-secondary, rgba(242, 242, 242, 0.92))
+				)
+			)
+		)
+	);
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
 
 	opacity: 0;
 	transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
 }
 
+.tikzjax-container:hover .tikz-copy-button,
 .tikzjax-cjk-container:hover .tikz-copy-button,
 .clogem-tikz:hover .tikz-copy-button,
 .block-language-tikz:hover .tikz-copy-button {
@@ -44,14 +212,33 @@
 }
 
 .tikz-copy-button:hover {
-	color: var(--tikz-btn-fg-hover, var(--textColor, var(--text-normal, var(--ls-primary-text-color, var(--rn-clr-content-primary, #111111)))));
-	background-color: var(--tikz-btn-bg-hover, var(--mainBg, var(--background-modifier-hover, var(--ls-quaternary-background-color, rgba(224, 224, 224, 0.96)))));
+	color: var(
+		--tikz-btn-fg-hover,
+		var(
+			--textColor,
+			var(
+				--text-normal,
+				var(--ls-primary-text-color, var(--rn-clr-content-primary, #111111))
+			)
+		)
+	);
+	background-color: var(
+		--tikz-btn-bg-hover,
+		var(
+			--mainBg,
+			var(
+				--background-modifier-hover,
+				var(--ls-quaternary-background-color, rgba(224, 224, 224, 0.96))
+			)
+		)
+	);
 }
 
 .tikz-copy-button svg {
 	width: 18px;
 	height: 18px;
 	margin: 0;
+	fill: none;
 }
 
 .tikz-copy-button--busy svg {
@@ -59,6 +246,10 @@
 }
 
 @keyframes tikz-copy-spin {
-	from { transform: rotate(0deg); }
-	to { transform: rotate(360deg); }
+	from {
+		transform: rotate(0deg);
+	}
+	to {
+		transform: rotate(360deg);
+	}
 }
