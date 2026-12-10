@@ -4,9 +4,15 @@ const IMAGE_DOWN_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" 
 
 const LOADER_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
 
-const fontIndexCache = new WeakMap<Document, Map<string, string>>();
+type FontSheetEntry = {
+	cssText: string;
+	sheetHref: string | null;
+};
 
-function collectFontRulesFromDoc(doc: Document, map: Map<string, string>): void {
+const fontIndexCache = new WeakMap<Document, Map<string, FontSheetEntry>>();
+const inlinedRuleCache = new WeakMap<Document, Map<string, string>>();
+
+function collectFontRulesFromDoc(doc: Document, map: Map<string, FontSheetEntry>): void {
 	for (const sheet of Array.from(doc.styleSheets)) {
 		let rules: CSSRuleList | null = null;
 		try {
@@ -24,22 +30,57 @@ function collectFontRulesFromDoc(doc: Document, map: Map<string, string>): void 
 					.replace(/['"]/g, "")
 					.trim();
 				if (family && !map.has(family)) {
-					map.set(family, fontRule.cssText);
+					map.set(family, {
+						cssText: fontRule.cssText,
+						sheetHref: sheet.href || doc.baseURI || null,
+					});
 				}
 			}
 		}
 	}
 }
 
-export function getFontFaceCssForFamilies(
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+	const bytes = new Uint8Array(buf);
+	let binary = "";
+	const chunk = 0x8000;
+	for (let i = 0; i < bytes.length; i += chunk) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+	}
+	return btoa(binary);
+}
+
+async function ensureRuleHasDataUri(entry: FontSheetEntry): Promise<string> {
+	if (entry.cssText.includes("data:")) {
+		return entry.cssText;
+	}
+	const urlMatch = entry.cssText.match(/url\(\s*(['"]?)([^'")]+)\1\s*\)/i);
+	if (!urlMatch || !urlMatch[2] || typeof fetch !== "function") {
+		return entry.cssText;
+	}
+	try {
+		const resolved = entry.sheetHref
+			? new URL(urlMatch[2], entry.sheetHref).href
+			: urlMatch[2];
+		const resp = await fetch(resolved);
+		if (!resp.ok) return entry.cssText;
+		const b64 = arrayBufferToBase64(await resp.arrayBuffer());
+		const dataUrl = `url("data:font/truetype;charset=utf-8;base64,${b64}")`;
+		return entry.cssText.replace(urlMatch[0], dataUrl);
+	} catch (_e) {
+		return entry.cssText;
+	}
+}
+
+export async function getFontFaceCssForFamilies(
 	families: Set<string>,
 	ownerDoc: Document
-): string {
+): Promise<string> {
 	if (families.size === 0) return "";
 
 	let index = fontIndexCache.get(ownerDoc);
 	if (!index || index.size === 0) {
-		index = new Map<string, string>();
+		index = new Map<string, FontSheetEntry>();
 		collectFontRulesFromDoc(ownerDoc, index);
 		if (typeof document !== "undefined" && document !== ownerDoc) {
 			try {
@@ -53,17 +94,31 @@ export function getFontFaceCssForFamilies(
 		}
 	}
 
+	let resolvedMap = inlinedRuleCache.get(ownerDoc);
+	if (!resolvedMap) {
+		resolvedMap = new Map<string, string>();
+		inlinedRuleCache.set(ownerDoc, resolvedMap);
+	}
+
 	let css = "";
-	families.forEach((family) => {
-		const ruleText = index!.get(family);
+	for (const family of Array.from(families)) {
+		let ruleText = resolvedMap.get(family);
+		if (!ruleText) {
+			const entry = index.get(family);
+			if (entry) {
+				ruleText = await ensureRuleHasDataUri(entry);
+				resolvedMap.set(family, ruleText);
+			}
+		}
 		if (ruleText) css += ruleText + "\n";
-	});
+	}
 	return css;
 }
 
 export function invalidateFontRuleCache(doc?: Document): void {
 	if (doc) {
 		fontIndexCache.delete(doc);
+		inlinedRuleCache.delete(doc);
 	}
 }
 
@@ -72,6 +127,7 @@ function resolveBackgroundColor(svgEl: SVGSVGElement): string {
 	const win = doc.defaultView || window;
 	const candidates = [
 		"--tikz-bg",
+		"--mainBg",
 		"--background-primary",
 		"--ls-primary-background-color",
 		"--rn-clr-background-primary",
@@ -129,7 +185,7 @@ export async function copyTikzSvgAsPng(
 		if (fam) usedFamilies.add(fam.replace(/['"]/g, "").trim());
 	});
 
-	const fontCss = getFontFaceCssForFamilies(usedFamilies, ownerDoc);
+	const fontCss = await getFontFaceCssForFamilies(usedFamilies, ownerDoc);
 	if (fontCss) {
 		const styleEl = ownerDoc.createElementNS("http://www.w3.org/2000/svg", "style");
 		styleEl.textContent = fontCss;
@@ -146,6 +202,7 @@ export async function copyTikzSvgAsPng(
 		.join(textColor)
 		.split(DEFAULT_DARK_BG_VAR)
 		.join(bgColor)
+		.replace(/var\(--mainBg(?:,[^)]*)?\)/g, bgColor)
 		.replace(/var\(--background-primary\)/g, bgColor)
 		.replace(/var\(--ls-primary-background-color\)/g, bgColor)
 		.replace(/var\(--rn-clr-background-primary\)/g, bgColor);

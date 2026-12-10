@@ -206,7 +206,15 @@ export function renderTikzBlock(
 			script.setAttribute("data-show-console", "true");
 		}
 		script.textContent = tidiedSource;
-		containerEl.appendChild(script);
+		// Defer appending <script type="text/tikz"> to the next macrotask so that if the
+		// caller just inserted `containerEl` into the DOM in this turn, TikZJax's body
+		// MutationObserver flushes `containerEl` first and does not match `script` twice
+		// (once via `containerEl.getElementsByTagName("script")` and once via `addedNodes`).
+		setTimeout(() => {
+			if (!settled) {
+				containerEl.appendChild(script);
+			}
+		}, 0);
 	});
 }
 

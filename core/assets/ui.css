@@ -29,8 +29,8 @@
 	border-radius: 6px;
 	cursor: pointer;
 
-	color: var(--tikz-btn-fg, var(--text-muted, var(--ls-secondary-text-color, var(--rn-clr-content-secondary, #666666))));
-	background-color: var(--tikz-btn-bg, var(--background-secondary, var(--ls-secondary-background-color, var(--rn-clr-background-secondary, rgba(242, 242, 242, 0.92)))));
+	color: var(--tikz-btn-fg, var(--textColorSubtle, var(--text-muted, var(--ls-secondary-text-color, var(--rn-clr-content-secondary, #666666)))));
+	background-color: var(--tikz-btn-bg, var(--customBlockBg, var(--background-secondary, var(--ls-secondary-background-color, var(--rn-clr-background-secondary, rgba(242, 242, 242, 0.92))))));
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
 
 	opacity: 0;
@@ -38,13 +38,14 @@
 }
 
 .tikzjax-cjk-container:hover .tikz-copy-button,
+.clogem-tikz:hover .tikz-copy-button,
 .block-language-tikz:hover .tikz-copy-button {
 	opacity: 1;
 }
 
 .tikz-copy-button:hover {
-	color: var(--tikz-btn-fg-hover, var(--text-normal, var(--ls-primary-text-color, var(--rn-clr-content-primary, #111111))));
-	background-color: var(--tikz-btn-bg-hover, var(--background-modifier-hover, var(--ls-quaternary-background-color, rgba(224, 224, 224, 0.96))));
+	color: var(--tikz-btn-fg-hover, var(--textColor, var(--text-normal, var(--ls-primary-text-color, var(--rn-clr-content-primary, #111111)))));
+	background-color: var(--tikz-btn-bg-hover, var(--mainBg, var(--background-modifier-hover, var(--ls-quaternary-background-color, rgba(224, 224, 224, 0.96)))));
 }
 
 .tikz-copy-button svg {
