@@ -1,0 +1,63 @@
+/* TikZJax CJK — Cross-platform container & floating Copy-as-PNG button */
+
+.tikzjax-cjk-container,
+.block-language-tikz {
+	position: relative;
+}
+
+.tikzjax-cjk-container svg,
+.markdown-rendered .block-language-tikz svg {
+	display: block;
+	overflow: visible;
+	margin-left: auto;
+	margin-right: auto;
+}
+
+.tikz-copy-button {
+	position: absolute;
+	top: 6px;
+	left: 6px;
+	z-index: 10;
+
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: none;
+	border-radius: 6px;
+	cursor: pointer;
+
+	color: var(--tikz-btn-fg, var(--text-muted, var(--ls-secondary-text-color, var(--rn-clr-content-secondary, #666666))));
+	background-color: var(--tikz-btn-bg, var(--background-secondary, var(--ls-secondary-background-color, var(--rn-clr-background-secondary, rgba(242, 242, 242, 0.92)))));
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+
+	opacity: 0;
+	transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.tikzjax-cjk-container:hover .tikz-copy-button,
+.block-language-tikz:hover .tikz-copy-button {
+	opacity: 1;
+}
+
+.tikz-copy-button:hover {
+	color: var(--tikz-btn-fg-hover, var(--text-normal, var(--ls-primary-text-color, var(--rn-clr-content-primary, #111111))));
+	background-color: var(--tikz-btn-bg-hover, var(--background-modifier-hover, var(--ls-quaternary-background-color, rgba(224, 224, 224, 0.96))));
+}
+
+.tikz-copy-button svg {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+}
+
+.tikz-copy-button--busy svg {
+	animation: tikz-copy-spin 0.8s linear infinite;
+}
+
+@keyframes tikz-copy-spin {
+	from { transform: rotate(0deg); }
+	to { transform: rotate(360deg); }
+}

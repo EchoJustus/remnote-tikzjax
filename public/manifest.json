@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 1,
+  "id": "remnote-tikzjax-cjk",
+  "name": "TikZJax CJK",
+  "author": "EchoJustus",
+  "repoUrl": "https://github.com/EchoJustus/remnote-tikzjax-cjk",
+  "version": {
+    "major": 1,
+    "minor": 0,
+    "patch": 0
+  },
+  "description": "Render LaTeX and TikZ diagrams with out-of-the-box CJK (Chinese/Japanese/Korean) support and HD PNG export.",
+  "enableOnMobile": true,
+  "requestNative": false,
+  "requiredScopes": [
+    {
+      "type": "All",
+      "level": "ReadCreateModify"
+    }
+  ]
+}
