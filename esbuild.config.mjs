@@ -24,8 +24,6 @@ const banner = `/*
  */
 `;
 
-const iifeImportMetaBanner = `${banner}const IMPORT_META = { url: (typeof document !== "undefined" && document.currentScript && document.currentScript.src) || (typeof location !== "undefined" && location.href ? location.href : "http://localhost:8080/") };`;
-
 function discoverWidgets() {
 	const widgetsDir = path.join(__dirname, "src/widgets");
 	return fs
@@ -75,7 +73,12 @@ function emitStaticFiles(outDir) {
 	);
 	fs.writeFileSync(
 		path.join(outDir, "App.css"),
-		"/* RemNote SDK default widget stylesheet hook */\n",
+		'@import url("./styles.css");\n',
+		"utf8"
+	);
+	fs.writeFileSync(
+		path.join(outDir, "snippet.css"),
+		"/* RemNote TikZJax optional global CSS snippet hook */\n",
 		"utf8"
 	);
 
@@ -155,10 +158,10 @@ async function buildWidgetsOnce() {
 		});
 
 		await esbuild.build({
-			banner: { js: iifeImportMetaBanner },
+			banner: { js: banner },
 			entryPoints: [w.entry],
 			bundle: true,
-			format: "iife",
+			format: "esm",
 			platform: "browser",
 			target: "es2022",
 			jsx: "automatic",
@@ -167,6 +170,7 @@ async function buildWidgetsOnce() {
 			outfile: path.join(outDir, `${w.name}.js`),
 			plugins: [enginePlugin],
 			define: {
+				IMPORT_META: "import.meta",
 				"process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development"),
 			},
 		});

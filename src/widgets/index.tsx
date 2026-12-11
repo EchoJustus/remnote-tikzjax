@@ -15,6 +15,7 @@ import {
 } from "../constants";
 
 const HOST_STYLE = `
+[data-rem-container-tags~="tikzjax"],
 [data-rem-container-tags~="tikz"] {
   border: 1px solid rgba(148, 163, 184, 0.35);
   border-radius: 6px;
@@ -179,26 +180,21 @@ async function onActivate(plugin: ReactRNPlugin) {
 		// Optional menu slot on older RemNote clients
 	}
 
-	plugin.event.addListener(AppEvents.GlobalRemChanged, "tikz-global-rem-check", (payload) => {
+	const onRemActivity = (payload: unknown) => {
 		const remId = extractRemIdFromEvent(payload);
 		if (remId) {
 			scheduleRemCheck(plugin, remId);
 		} else {
 			void plugin.focus.getFocusedRem().then((r) => scheduleRemCheck(plugin, r?._id));
 		}
-	});
+	};
 
-	plugin.event.addListener(AppEvents.FocusedRemChange, "tikz-focus-rem-check", (payload) => {
-		const remId = extractRemIdFromEvent(payload);
-		if (remId) {
-			scheduleRemCheck(plugin, remId);
-		} else {
-			void plugin.focus.getFocusedRem().then((r) => scheduleRemCheck(plugin, r?._id));
-		}
-	});
+	plugin.event.addListener(AppEvents.GlobalRemChanged, "tikz-global-rem-check", onRemActivity);
+	plugin.event.addListener(AppEvents.FocusedRemChange, "tikz-focus-rem-check", onRemActivity);
+	plugin.event.addListener(AppEvents.EditorTextEdited, "tikz-editor-text-check", onRemActivity);
 
 	await plugin.app.registerCSS("tikzjax-host", HOST_STYLE);
-	console.info("[RemNote-TikZJax] Index plugin activated (v2.0.1). Type /tikz or paste \\begin{tikzpicture} in any /code block.");
+	console.info("[RemNote-TikZJax] Index plugin activated (v2.0.2, powerup=tikzjax).");
 }
 
 async function onDeactivate(plugin: ReactRNPlugin) {
@@ -208,6 +204,7 @@ async function onDeactivate(plugin: ReactRNPlugin) {
 	pendingChecks.clear();
 	plugin.event.removeListener(AppEvents.GlobalRemChanged, "tikz-global-rem-check");
 	plugin.event.removeListener(AppEvents.FocusedRemChange, "tikz-focus-rem-check");
+	plugin.event.removeListener(AppEvents.EditorTextEdited, "tikz-editor-text-check");
 }
 
 declareIndexPlugin(onActivate, onDeactivate);

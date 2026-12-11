@@ -1,4 +1,5 @@
-export const TIKZ_POWERUP = "tikz";
+// RemNote enforces: "Plugin powerup codes must have descriptive plain-text names of at least 5 characters."
+export const TIKZ_POWERUP = "tikzjax";
 export const SETTING_INVERT_DARK = "invert_colors_in_dark_mode";
 
 export const SAMPLE_TIKZ = [
