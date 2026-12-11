@@ -24,6 +24,8 @@ const banner = `/*
  */
 `;
 
+const iifeImportMetaBanner = `${banner}const IMPORT_META = { url: (typeof document !== "undefined" && document.currentScript && document.currentScript.src) || (typeof location !== "undefined" && location.href ? location.href : "http://localhost:8080/") };`;
+
 function discoverWidgets() {
 	const widgetsDir = path.join(__dirname, "src/widgets");
 	return fs
@@ -69,6 +71,11 @@ function emitStaticFiles(outDir) {
 	fs.writeFileSync(
 		path.join(outDir, "styles.css"),
 		buildCombinedStylesCss(coreDir, banner),
+		"utf8"
+	);
+	fs.writeFileSync(
+		path.join(outDir, "App.css"),
+		"/* RemNote SDK default widget stylesheet hook */\n",
 		"utf8"
 	);
 
@@ -122,10 +129,10 @@ function createPluginZip(outDir, zipPath) {
 }
 
 const outDir = path.join(__dirname, "dist");
-const widgets = discoverWidgets();
 const enginePlugin = createVirtualEnginePlugin(coreDir, { minify: prod });
 
 async function buildWidgetsOnce() {
+	const widgets = discoverWidgets();
 	emitStaticFiles(outDir);
 
 	for (const w of widgets) {
@@ -148,7 +155,7 @@ async function buildWidgetsOnce() {
 		});
 
 		await esbuild.build({
-			banner: { js: `${banner}const IMPORT_META = {};` },
+			banner: { js: iifeImportMetaBanner },
 			entryPoints: [w.entry],
 			bundle: true,
 			format: "iife",
@@ -172,12 +179,49 @@ if (prod) {
 	console.log("Built RemNote dist/ and Plugin.zip successfully.");
 } else {
 	await buildWidgetsOnce();
+
+	let rebuildTimer = null;
+	let rebuilding = false;
+	let rebuildQueued = false;
+
+	const triggerRebuild = (changedPath) => {
+		if (rebuildTimer) clearTimeout(rebuildTimer);
+		rebuildTimer = setTimeout(async () => {
+			if (rebuilding) {
+				rebuildQueued = true;
+				return;
+			}
+			rebuilding = true;
+			try {
+				await buildWidgetsOnce();
+				console.log(`[RemNote-TikZJax] Rebuilt dist/ (${changedPath})`);
+			} catch (err) {
+				console.error("[RemNote-TikZJax] Rebuild failed:", err);
+			} finally {
+				rebuilding = false;
+				if (rebuildQueued) {
+					rebuildQueued = false;
+					triggerRebuild("queued changes");
+				}
+			}
+		}, 150);
+	};
+
+	const watchTargets = [path.join(__dirname, "src"), path.join(__dirname, "public")];
+	for (const dir of watchTargets) {
+		if (!fs.existsSync(dir)) continue;
+		fs.watch(dir, { recursive: true }, (_event, filename) => {
+			triggerRebuild(filename || path.basename(dir));
+		});
+	}
+
 	const port = Number(process.env.PORT || 8080);
 	const mimeTypes = {
 		".html": "text/html; charset=utf-8",
 		".js": "application/javascript; charset=utf-8",
 		".css": "text/css; charset=utf-8",
 		".json": "application/json; charset=utf-8",
+		".md": "text/markdown; charset=utf-8",
 		".svg": "image/svg+xml",
 		".woff2": "font/woff2",
 	};
@@ -185,7 +229,13 @@ if (prod) {
 	http
 		.createServer((req, res) => {
 			res.setHeader("Access-Control-Allow-Origin", "*");
-			res.setHeader("Access-Control-Allow-Headers", "baggage, sentry-trace, *");
+			res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+			res.setHeader(
+				"Access-Control-Allow-Headers",
+				"baggage, sentry-trace, content-type, accept, origin, *"
+			);
+			res.setHeader("Access-Control-Allow-Private-Network", "true");
+			res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
 			if (req.method === "OPTIONS") {
 				res.writeHead(204);
 				res.end();
@@ -193,9 +243,11 @@ if (prod) {
 			}
 			const urlPath = new URL(req.url || "/", `http://localhost:${port}`).pathname;
 			const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
-			const filePath = path.join(outDir, relPath);
+			const filePath = path.resolve(outDir, relPath);
+			const relToOut = path.relative(outDir, filePath);
 			if (
-				!filePath.startsWith(outDir) ||
+				relToOut.startsWith("..") ||
+				path.isAbsolute(relToOut) ||
 				!fs.existsSync(filePath) ||
 				fs.statSync(filePath).isDirectory()
 			) {
@@ -203,8 +255,12 @@ if (prod) {
 				res.end("Not found");
 				return;
 			}
-			const ext = path.extname(filePath);
+			const ext = path.extname(filePath).toLowerCase();
 			res.writeHead(200, { "Content-Type": mimeTypes[ext] || "application/octet-stream" });
+			if (req.method === "HEAD") {
+				res.end();
+				return;
+			}
 			fs.createReadStream(filePath).pipe(res);
 		})
 		.listen(port, () => {

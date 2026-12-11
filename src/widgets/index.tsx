@@ -1,19 +1,18 @@
 import {
+	AppEvents,
+	BuiltInPowerupCodes,
 	declareIndexPlugin,
+	PluginRem,
 	ReactRNPlugin,
 	WidgetLocation,
 } from "@remnote/plugin-sdk";
-
-export const TIKZ_POWERUP = "tikz";
-export const SETTING_INVERT_DARK = "invert_colors_in_dark_mode";
-
-const SAMPLE_TIKZ = [
-	"\\begin{tikzpicture}[>=stealth, node distance=3cm]",
-	"  \\node[draw, rounded corners] (编码) {记忆编码};",
-	"  \\node[draw, rounded corners, right of=编码] (复习) {间隔重复 $\\Delta t$};",
-	"  \\draw[->] (编码) -- (复习);",
-	"\\end{tikzpicture}",
-].join("\n");
+import {
+	extractRawTextFromRichText,
+	looksLikeTikzCode,
+	SAMPLE_TIKZ,
+	SETTING_INVERT_DARK,
+	TIKZ_POWERUP,
+} from "../constants";
 
 const HOST_STYLE = `
 [data-rem-container-tags~="tikz"] {
@@ -24,6 +23,110 @@ const HOST_STYLE = `
   margin-bottom: 0.4rem;
 }
 `;
+
+const pendingChecks = new Map<string, ReturnType<typeof setTimeout>>();
+const inFlightRems = new Set<string>();
+
+async function readRemSourceAndLanguage(
+	plugin: ReactRNPlugin,
+	rem: PluginRem
+): Promise<{ source: string; language: string }> {
+	const front = extractRawTextFromRichText(rem.text);
+	let frontText = front.text;
+	if (!frontText.trim() && front.hasComplexElements && rem.text) {
+		frontText = (await plugin.richText.toString(rem.text)) || "";
+	}
+
+	const back = extractRawTextFromRichText(rem.backText);
+	let backText = back.text;
+	if (!backText.trim() && back.hasComplexElements && rem.backText) {
+		backText = (await plugin.richText.toString(rem.backText)) || "";
+	}
+
+	let slotLang = "";
+	try {
+		if (await rem.hasPowerup(BuiltInPowerupCodes.Code)) {
+			slotLang = (await rem.getPowerupProperty(BuiltInPowerupCodes.Code, "Language")) || "";
+		}
+	} catch {
+		// Ignore slot lookup failure on transient Rems
+	}
+
+	const language = (slotLang || front.codeLanguage || back.codeLanguage || "").trim();
+	const source = looksLikeTikzCode(frontText, language)
+		? frontText
+		: looksLikeTikzCode(backText, language)
+			? backText
+			: frontText || backText;
+
+	return { source, language };
+}
+
+async function enableTikzOnRem(plugin: ReactRNPlugin, targetRem?: PluginRem): Promise<void> {
+	const rem = targetRem ?? (await plugin.focus.getFocusedRem());
+	if (!rem) return;
+
+	await rem.addPowerup(TIKZ_POWERUP);
+
+	const isCodeBlock = await rem.hasPowerup(BuiltInPowerupCodes.Code);
+	if (!isCodeBlock) {
+		await rem.addPowerup(BuiltInPowerupCodes.Code);
+		try {
+			await rem.setPowerupProperty(BuiltInPowerupCodes.Code, "Language", ["latex"]);
+		} catch {
+			// Ignore if RemNote version manages Code language slot differently
+		}
+	}
+
+	const { source } = await readRemSourceAndLanguage(plugin, rem);
+	if (!source.trim()) {
+		await rem.setText([SAMPLE_TIKZ]);
+	}
+	console.info("[RemNote-TikZJax] Activated #TikZ powerup on Rem:", rem._id);
+}
+
+async function maybeAutoAttachTikzPowerup(plugin: ReactRNPlugin, remId: string): Promise<void> {
+	if (!remId || inFlightRems.has(remId)) return;
+	inFlightRems.add(remId);
+	try {
+		const rem = await plugin.rem.findOne(remId);
+		if (!rem) return;
+		if (await rem.hasPowerup(TIKZ_POWERUP)) return;
+
+		const { source, language } = await readRemSourceAndLanguage(plugin, rem);
+		if (!looksLikeTikzCode(source, language)) return;
+
+		await rem.addPowerup(TIKZ_POWERUP);
+		console.info("[RemNote-TikZJax] Auto-detected TikZ block and attached #TikZ powerup:", rem._id);
+	} catch (err) {
+		console.warn("[RemNote-TikZJax] Auto-detect check failed:", err);
+	} finally {
+		inFlightRems.delete(remId);
+	}
+}
+
+function scheduleRemCheck(plugin: ReactRNPlugin, remId: string | undefined): void {
+	if (!remId) return;
+	const existing = pendingChecks.get(remId);
+	if (existing) clearTimeout(existing);
+	pendingChecks.set(
+		remId,
+		setTimeout(() => {
+			pendingChecks.delete(remId);
+			void maybeAutoAttachTikzPowerup(plugin, remId);
+		}, 250)
+	);
+}
+
+function extractRemIdFromEvent(eventPayload: unknown): string | undefined {
+	if (typeof eventPayload === "string" && eventPayload) return eventPayload;
+	if (eventPayload && typeof eventPayload === "object") {
+		const obj = eventPayload as Record<string, unknown>;
+		if (typeof obj.remId === "string" && obj.remId) return obj.remId;
+		if (typeof obj._id === "string" && obj._id) return obj._id;
+	}
+	return undefined;
+}
 
 async function onActivate(plugin: ReactRNPlugin) {
 	await plugin.settings.registerBooleanSetting({
@@ -54,24 +157,57 @@ async function onActivate(plugin: ReactRNPlugin) {
 	await plugin.app.registerCommand({
 		id: "insert-tikz",
 		name: "TikZ Diagram",
-		description: "Turn the current Rem into a TikZ diagram block (supports Chinese/CJK & 44 LaTeX packages)",
+		quickCode: "tikz",
+		keywords: "tikz latex diagram cjk chinese plot circuit chemfig graph math",
+		description:
+			"Turn the current Rem into a TikZ diagram block (supports Chinese/CJK & 44 LaTeX packages)",
 		action: async () => {
-			const rem = await plugin.focus.getFocusedRem();
-			if (!rem) return;
-			await rem.addPowerup(TIKZ_POWERUP);
-			const currentText = await plugin.richText.toString(rem.text || []);
-			if (!currentText || !currentText.trim()) {
-				const codeRichText = await plugin.richText
-					.code(SAMPLE_TIKZ, "latex")
-					.value();
-				await rem.setText(codeRichText);
-			}
+			await enableTikzOnRem(plugin);
 		},
 	});
 
+	try {
+		await plugin.app.registerRemMenuItem({
+			id: "render-tikz-menu",
+			name: "Render TikZ Diagram",
+			action: async (args?: { remId?: string }) => {
+				const target = args?.remId ? await plugin.rem.findOne(args.remId) : undefined;
+				await enableTikzOnRem(plugin, target);
+			},
+		});
+	} catch {
+		// Optional menu slot on older RemNote clients
+	}
+
+	plugin.event.addListener(AppEvents.GlobalRemChanged, "tikz-global-rem-check", (payload) => {
+		const remId = extractRemIdFromEvent(payload);
+		if (remId) {
+			scheduleRemCheck(plugin, remId);
+		} else {
+			void plugin.focus.getFocusedRem().then((r) => scheduleRemCheck(plugin, r?._id));
+		}
+	});
+
+	plugin.event.addListener(AppEvents.FocusedRemChange, "tikz-focus-rem-check", (payload) => {
+		const remId = extractRemIdFromEvent(payload);
+		if (remId) {
+			scheduleRemCheck(plugin, remId);
+		} else {
+			void plugin.focus.getFocusedRem().then((r) => scheduleRemCheck(plugin, r?._id));
+		}
+	});
+
 	await plugin.app.registerCSS("tikzjax-host", HOST_STYLE);
+	console.info("[RemNote-TikZJax] Index plugin activated (v2.0.1). Type /tikz or paste \\begin{tikzpicture} in any /code block.");
 }
 
-async function onDeactivate(_plugin: ReactRNPlugin) {}
+async function onDeactivate(plugin: ReactRNPlugin) {
+	for (const timer of pendingChecks.values()) {
+		clearTimeout(timer);
+	}
+	pendingChecks.clear();
+	plugin.event.removeListener(AppEvents.GlobalRemChanged, "tikz-global-rem-check");
+	plugin.event.removeListener(AppEvents.FocusedRemChange, "tikz-focus-rem-check");
+}
 
 declareIndexPlugin(onActivate, onDeactivate);

@@ -27,8 +27,50 @@ export type OptimizeMode = 'preset' | 'targeted' | 'off';
 const TRANSFORM_CHAIN =
 	/^\s*scale\(\s*-1\s*,?\s*1\s*\)\s*translate\(([^)]*)\)\s*scale\(\s*-1\s*,?\s*-1\s*\)\s*$/;
 
+const CJK_SANS_FONT_STACK =
+	'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif';
+
+function hasInlineFontFamily(style: string): boolean {
+	for (const decl of style.split(';')) {
+		const colon = decl.indexOf(':');
+		if (colon < 0) continue;
+		if (decl.slice(0, colon).trim().toLowerCase() === 'font-family') {
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
- * Collapse dvi2html's text-group transform into a single matrix and drop `alignment-baseline`.
+ * Promote SVG `font-family` presentation attributes into inline `style="font-family: ..."`
+ * while keeping the attribute intact for font subsetting (`freezeSvg`).
+ *
+ * Per CSS Cascading and Inheritance Level 4 §6.4, SVG presentation attributes are treated as
+ * Presentational Hints and lose to ALL Author Origin rules — even zero-specificity selectors
+ * such as `:where(:lang(zh-Hans)) { font-family: ... }`. Because v2 BaKoMa math fonts map glyphs
+ * to Private Use Area codepoints (`U+F000..U+F0FF`), any host CSS rule matching `<text>` turns
+ * math formulas into tofu boxes (`▯`) unless `font-family` is locked in inline `style`.
+ */
+export function lockFontFamilies(doc: Document): void {
+	for (const el of Array.from(doc.querySelectorAll('[font-family]'))) {
+		const family = (el.getAttribute('font-family') ?? '').trim();
+		if (!family) continue;
+
+		const existingStyle = (el.getAttribute('style') ?? '').trim();
+		if (existingStyle && hasInlineFontFamily(existingStyle)) continue;
+
+		const resolved =
+			family.toLowerCase() === 'sans-serif' ? CJK_SANS_FONT_STACK : family;
+		const nextStyle = existingStyle
+			? `${existingStyle.replace(/;\s*$/, '')}; font-family: ${resolved}`
+			: `font-family: ${resolved}`;
+		el.setAttribute('style', nextStyle);
+	}
+}
+
+/**
+ * Collapse dvi2html's text-group transform into a single matrix, drop `alignment-baseline`,
+ * and lock `font-family` in inline `style` against host stylesheet overrides.
  *
  * `alignment-baseline` is not valid on `<text>` per the SVG spec (it applies to `<tspan>` and
  * friends), and it is precisely where WebKit and Blink disagree — the most plausible mechanism
@@ -44,6 +86,8 @@ export function targetedTransform(doc: Document): void {
 	for (const text of Array.from(doc.getElementsByTagName('text'))) {
 		text.removeAttribute('alignment-baseline');
 	}
+
+	lockFontFamilies(doc);
 
 	for (const el of Array.from(doc.querySelectorAll('[transform]'))) {
 		const value = el.getAttribute('transform');

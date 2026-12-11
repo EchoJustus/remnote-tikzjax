@@ -16,8 +16,9 @@ Render LaTeX and **TikZ** diagrams (`tikzpicture`, `circuitikz`, `pgfplots`, `ti
 
 ## Usage
 
-1. Focus any Rem and run `/TikZ Diagram` (from the command menu) to tag the Rem with the `#TikZ` powerup and populate a starter template.
-2. Both concise `\begin{tikzpicture}...\end{tikzpicture}` blocks and full `\usepackage{...}\begin{document}...\end{document}` blocks compile automatically underneath the editor and on flashcards:
+1. **Slash command `/tikz`**: Focus any Rem and type `/tikz` (or select **TikZ Diagram** / **Render TikZ Diagram** from the Rem menu) to turn the Rem into a `#TikZ` code block with a starter CJK template.
+2. **Automatic `/code` block detection**: Create a standard RemNote `/code` block and either paste `\begin{tikzpicture}...\end{tikzpicture}` (or `circuitikz`, `tikzcd`, `forest`, `chemfig`, `%!tikz`) or set its code language to `tikz` — the plugin automatically attaches `#TikZ` and renders the diagram underneath.
+3. Both concise `\begin{tikzpicture}...\end{tikzpicture}` blocks and full `\usepackage{...}\begin{document}...\end{document}` blocks compile automatically underneath the editor and on flashcards:
 
 ```latex
 \begin{tikzpicture}[>=stealth, node distance=3cm]

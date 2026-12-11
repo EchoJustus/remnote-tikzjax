@@ -64,7 +64,7 @@ export function computeCacheKey(
 	optionsJson: string,
 	rawPipeline: boolean
 ): string {
-	const input = `v2|${engineId.slice(0, 16)}|${rawPipeline ? "raw" : "std"}|${optionsJson}\n---\n${bodySource}`;
+	const input = `v2.1|${engineId.slice(0, 16)}|${rawPipeline ? "raw" : "std"}|${optionsJson}\n---\n${bodySource}`;
 	let h1 = 0xdeadbeef;
 	let h2 = 0x41c6ce57;
 	for (let i = 0; i < input.length; i++) {
