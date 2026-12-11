@@ -12,6 +12,8 @@ import { loadTikzJaxInDocument, renderTikzBlock } from "@tikzjax/core";
 import {
 	extractRawTextFromRichText,
 	looksLikeTikzCode,
+	SETTING_CJK_FONT_CUSTOM,
+	SETTING_CJK_FONT_PRESET,
 	SETTING_INVERT_DARK,
 	stripTikzCodeFence,
 } from "../constants";
@@ -44,6 +46,16 @@ export const TikzRendererWidget = () => {
 	const invertDark = useTrackerPlugin(async (rp) => {
 		const val = await rp.settings.getSetting<boolean>(SETTING_INVERT_DARK);
 		return val === undefined ? true : Boolean(val);
+	}, []);
+
+	const cjkFontPreset = useTrackerPlugin(async (rp) => {
+		const val = await rp.settings.getSetting<string>(SETTING_CJK_FONT_PRESET);
+		return typeof val === "string" && val.trim() ? val.trim() : "serif";
+	}, []);
+
+	const cjkFontCustom = useTrackerPlugin(async (rp) => {
+		const val = await rp.settings.getSetting<string>(SETTING_CJK_FONT_CUSTOM);
+		return typeof val === "string" ? val.trim() : "";
 	}, []);
 
 	const triggerDebouncedRender = useCallback(() => {
@@ -103,9 +115,13 @@ export const TikzRendererWidget = () => {
 				const svg = await renderTikzBlock(containerRef.current, stripped, {
 					invertColorsInDarkMode: invertDark ?? true,
 					darkModeBgCss: "var(--rn-clr-background-primary, #ffffff)",
+					cjkFontFamily: cjkFontPreset ?? "serif",
+					cjkFontCustom: cjkFontCustom ?? "",
 					enableCopyButton: true,
 					copyButtonOptions: {
-						tooltip: "Copy / Download HD PNG",
+						tooltip: "Copy / Download 3x HD PNG",
+						copiedNotice: "Copied 3x HD PNG to clipboard",
+						downloadedNotice: "Downloaded 3x HD PNG",
 						onNotice: (msg) => {
 							void plugin.app.toast(msg);
 						},
@@ -132,7 +148,7 @@ export const TikzRendererWidget = () => {
 		return () => {
 			cancelled = true;
 		};
-	}, [plugin, widgetContext?.remId, invertDark, revision]);
+	}, [plugin, widgetContext?.remId, invertDark, cjkFontPreset, cjkFontCustom, revision]);
 
 	return (
 		<div

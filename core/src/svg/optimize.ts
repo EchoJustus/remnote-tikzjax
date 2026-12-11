@@ -1,3 +1,4 @@
+import { NON_WESTERN_FONT_STACKS, NON_WESTERN_TEXT_CLASS } from '../fonts';
 import type { Stage } from './pipeline';
 
 /**
@@ -27,9 +28,6 @@ export type OptimizeMode = 'preset' | 'targeted' | 'off';
 const TRANSFORM_CHAIN =
 	/^\s*scale\(\s*-1\s*,?\s*1\s*\)\s*translate\(([^)]*)\)\s*scale\(\s*-1\s*,?\s*-1\s*\)\s*$/;
 
-const CJK_SANS_FONT_STACK =
-	'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif';
-
 function hasInlineFontFamily(style: string): boolean {
 	for (const decl of style.split(';')) {
 		const colon = decl.indexOf(':');
@@ -43,7 +41,9 @@ function hasInlineFontFamily(style: string): boolean {
 
 /**
  * Promote SVG `font-family` presentation attributes into inline `style="font-family: ..."`
- * while keeping the attribute intact for font subsetting (`freezeSvg`).
+ * while keeping the attribute intact for font subsetting (`freezeSvg`), and tag bridged
+ * non-Western (`font-family="sans-serif"`) text nodes with `.tz-cjk-text` so global or
+ * per-diagram non-Western font configurations apply uniformly to both SVG and PNG export.
  *
  * Per CSS Cascading and Inheritance Level 4 §6.4, SVG presentation attributes are treated as
  * Presentational Hints and lose to ALL Author Origin rules — even zero-specificity selectors
@@ -56,11 +56,21 @@ export function lockFontFamilies(doc: Document): void {
 		const family = (el.getAttribute('font-family') ?? '').trim();
 		if (!family) continue;
 
+		const isBridgedNonWestern = family.toLowerCase() === 'sans-serif';
+		if (isBridgedNonWestern) {
+			const prevClass = (el.getAttribute('class') ?? '').trim();
+			if (!prevClass.split(/\s+/).includes(NON_WESTERN_TEXT_CLASS)) {
+				el.setAttribute(
+					'class',
+					prevClass ? `${prevClass} ${NON_WESTERN_TEXT_CLASS}` : NON_WESTERN_TEXT_CLASS
+				);
+			}
+		}
+
 		const existingStyle = (el.getAttribute('style') ?? '').trim();
 		if (existingStyle && hasInlineFontFamily(existingStyle)) continue;
 
-		const resolved =
-			family.toLowerCase() === 'sans-serif' ? CJK_SANS_FONT_STACK : family;
+		const resolved = isBridgedNonWestern ? NON_WESTERN_FONT_STACKS.serif : family;
 		const nextStyle = existingStyle
 			? `${existingStyle.replace(/;\s*$/, '')}; font-family: ${resolved}`
 			: `font-family: ${resolved}`;

@@ -1,6 +1,6 @@
 {
   "name": "remnote-tikzjax",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "description": "Render LaTeX and TikZ diagrams in RemNote with native CJK compatibility, 44 TeX packages, preamble snapshots, and 3x HD PNG export",
   "scripts": {
     "dev": "node esbuild.config.mjs",

@@ -5,6 +5,11 @@ import {
 	setCachedArtifact,
 } from "./cache";
 import { parseTikzInput } from "./directives";
+import {
+	applyNonWesternFontToSvg,
+	type NonWesternFontPreset,
+	resolveNonWesternFontStack,
+} from "./fonts";
 import { explain, type TexFailure } from "./hints";
 import {
 	attachCopyPngButton,
@@ -40,6 +45,16 @@ export interface RenderTikzOptions extends SvgPostProcessOptions {
 	enableCopyButton?: boolean;
 	copyButtonOptions?: AttachCopyButtonOptions;
 	timeoutMs?: number;
+	/**
+	 * Global non-Western (CJK / bridged Unicode) font preset (`"serif" | "sans" | "kai" | "inherit"`)
+	 * or CSS `font-family` stack applied uniformly to rendered SVGs and exported PNGs.
+	 */
+	cjkFontFamily?: NonWesternFontPreset | string;
+	/**
+	 * Optional custom CSS `font-family` stack that overrides `cjkFontFamily` when non-empty
+	 * (unless a diagram explicitly specifies `%!tikz cjk-font=...`).
+	 */
+	cjkFontCustom?: string;
 }
 
 export function loadTikzJaxInDocument(_doc: Document = document): void {
@@ -312,6 +327,14 @@ export async function renderTikzBlock(
 		// (e.g. Logseq macro slots) honour preserve mode without needing an outer class.
 		svg.style.color = "#000000";
 	}
+
+	const resolvedCjkFont = resolveNonWesternFontStack(
+		parsed.presentation.cjkFont ?? options.cjkFontFamily,
+		containerEl,
+		parsed.presentation.cjkFont ? undefined : options.cjkFontCustom
+	);
+	applyNonWesternFontToSvg(svg, resolvedCjkFont);
+	svg.setAttribute("data-cjk-font", resolvedCjkFont);
 
 	containerEl.innerHTML = "";
 	containerEl.appendChild(svg);

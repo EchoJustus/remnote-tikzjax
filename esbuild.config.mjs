@@ -97,7 +97,7 @@ function emitStaticFiles(outDir) {
 <html>
 <head>
   <meta charset="UTF-8" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css" crossorigin="anonymous" />
 </head>
 <body style="margin:0;padding:0;">
   <script type="text/javascript">

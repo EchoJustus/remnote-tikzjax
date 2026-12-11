@@ -10,6 +10,8 @@ import {
 	extractRawTextFromRichText,
 	looksLikeTikzCode,
 	SAMPLE_TIKZ,
+	SETTING_CJK_FONT_CUSTOM,
+	SETTING_CJK_FONT_PRESET,
 	SETTING_INVERT_DARK,
 	TIKZ_POWERUP,
 } from "../constants";
@@ -136,6 +138,44 @@ async function onActivate(plugin: ReactRNPlugin) {
 		description:
 			"Adapt default black ink and white fills in TikZ diagrams when RemNote is in dark mode.",
 		defaultValue: true,
+	});
+
+	await plugin.settings.registerDropdownSetting({
+		id: SETTING_CJK_FONT_PRESET,
+		title: "Default non-Western (CJK) font in TikZ diagrams",
+		description:
+			"Applied uniformly to both rendered SVGs and exported 3x HD PNGs (can also override per diagram via %!tikz cjk-font=serif|sans|kai).",
+		defaultValue: "serif",
+		options: [
+			{
+				key: "serif",
+				label: "Serif / 宋体·明体 (LaTeX Academic Default)",
+				value: "serif",
+			},
+			{
+				key: "sans",
+				label: "Sans-serif / 黑体·苹方·雅黑",
+				value: "sans",
+			},
+			{
+				key: "kai",
+				label: "Kaiti / 楷体·霞鹜文楷",
+				value: "kai",
+			},
+			{
+				key: "inherit",
+				label: "Follow Host / System Default",
+				value: "inherit",
+			},
+		],
+	});
+
+	await plugin.settings.registerStringSetting({
+		id: SETTING_CJK_FONT_CUSTOM,
+		title: "Custom non-Western CSS font-family (optional)",
+		description:
+			'When non-empty, overrides the preset dropdown above for both SVGs and exported PNGs (e.g. "LXGW WenKai", "Source Han Serif SC", serif).',
+		defaultValue: "",
 	});
 
 	await plugin.app.registerPowerup({

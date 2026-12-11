@@ -20,6 +20,14 @@ export { parseTikzInput } from "./directives";
 
 export { tidyTikzSource } from "./tidy";
 
+export type { NonWesternFontPreset } from "./fonts";
+export {
+	applyNonWesternFontToSvg,
+	NON_WESTERN_FONT_STACKS,
+	NON_WESTERN_TEXT_CLASS,
+	resolveNonWesternFontStack,
+} from "./fonts";
+
 export type { FreezeOptions } from "./svg/freeze";
 export { freezeSvg } from "./svg/freeze";
 

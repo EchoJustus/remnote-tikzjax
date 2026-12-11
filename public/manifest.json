@@ -6,8 +6,8 @@
   "repoUrl": "https://github.com/EchoJustus/remnote-tikzjax",
   "version": {
     "major": 2,
-    "minor": 0,
-    "patch": 2
+    "minor": 1,
+    "patch": 0
   },
   "description": "Render LaTeX and TikZ diagrams locally with native CJK compatibility, 44 TeX packages, preamble snapshots, and 3x HD PNG export.",
   "enableOnMobile": true,

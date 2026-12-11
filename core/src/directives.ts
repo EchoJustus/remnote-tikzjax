@@ -11,6 +11,7 @@ export interface ParsedTikzDirectives {
 		maxWidth?: string;
 		align?: "left" | "center" | "right";
 		colors?: ColorMode;
+		cjkFont?: string;
 	};
 	nocache: boolean;
 	raw: boolean;
@@ -118,6 +119,11 @@ export function parseTikzInput(
 				(val === "adapt" || val === "preserve" || val === "paper" || val === "invert")
 			) {
 				presentation.colors = val;
+			} else if (
+				(key === "cjk-font" || key === "cjkfont" || key === "non-western-font") &&
+				val
+			) {
+				presentation.cjkFont = val.replace(/^['"]|['"]$/g, "").trim();
 			}
 		}
 		idx++;
