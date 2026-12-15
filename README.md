@@ -2,6 +2,8 @@
 
 Render LaTeX and **TikZ** diagrams (`tikzpicture`, `circuitikz`, `pgfplots`, `tikz-cd`, `chemfig`, `forest`, `siunitx`, `tikz-3dplot`, `tikz-feynhand`) directly inside RemNote notes and flashcards — with **native CJK (Chinese / Japanese / Korean) layout**, **44 bundled TeX packages**, **preamble snapshots**, and **one-click 3x HD PNG export**.
 
+[![Support me on Ko-fi](https://img.shields.io/badge/Support%20me%20on-Ko--fi-a464d9?logo=ko-fi&logoColor=white)](https://ko-fi.com/echojustus)
+
 > Cross-platform siblings: [`obsidian-tikzjax`](https://github.com/EchoJustus/obsidian-tikzjax) · [`logseq-tikzjax`](https://github.com/EchoJustus/logseq-tikzjax) · [`clogem-plugin.tikz`](https://github.com/Cloyez/clogem-press-plugins/tree/main/tikz)
 
 ---
